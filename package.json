@@ -1,0 +1,38 @@
+{
+  "name": "dsh-workspace-run-badge",
+  "version": "1.0.0",
+  "description": "DeepSeek Harness 侧栏工作区运行徽标：工作区折叠时也能一眼看到里面有没有会话在跑。绿=会话执行中，蓝=后台任务存活，橙=跑完没看；另在会话行补一枚后台任务蓝点。",
+  "keywords": [
+    "deepseek",
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "plugin",
+    "workspace",
+    "sidebar",
+    "badge",
+    "running",
+    "background-job",
+    "unread",
+    "ui"
+  ],
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./icon": "./icon.svg"
+  },
+  "files": ["index.js", "client.js", "cordis.patch.yml", "icon.svg", "README.md", "LICENSE"],
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-client-ui-session",
+        "@deepseek-ai/dsh-api-job-controller"
+      ]
+    }
+  },
+  "license": "MIT"
+}
