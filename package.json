@@ -1,5 +1,5 @@
 {
-  "name": "dsh-workspace-run-badge",
+  "name": "dsh-workspace-status-lights",
   "version": "1.0.0",
   "description": "DeepSeek Harness 侧栏工作区运行徽标：工作区折叠时也能一眼看到里面有没有会话在跑。绿=会话执行中，蓝=后台任务存活，橙=跑完没看；另在会话行补一枚后台任务蓝点。",
   "keywords": [

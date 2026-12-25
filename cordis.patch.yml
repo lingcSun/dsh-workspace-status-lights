@@ -1,3 +1,3 @@
 - insert:
-    - id: workspace-run-badge
-      name: dsh-workspace-run-badge
+    - id: workspace-status-lights
+      name: dsh-workspace-status-lights

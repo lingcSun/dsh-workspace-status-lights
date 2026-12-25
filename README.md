@@ -1,4 +1,4 @@
-# dsh-workspace-run-badge
+# dsh-workspace-status-lights
 
 [中文](#中文) · [English](#english)
 
@@ -36,7 +36,7 @@ DeepSeek Harness 侧栏工作区运行徽标：**工作区折叠时也能一眼�
 ### 安装
 
 ```sh
-dsh plugin add ./dsh-workspace-run-badge
+dsh plugin add ./dsh-workspace-status-lights
 ```
 
 或在插件市场 / `dsh-workspace-decor` 式的本地 bundle 安装流程里指向本仓库。安装后刷新一次 DSH 窗口即可。
@@ -77,6 +77,6 @@ When a workspace is collapsed its session rows are not rendered, so spinners and
 
 When several states apply, the badge shows the highest-priority one; the tooltip lists all (`1 running · 2 background jobs · 1 unread`). "Completed · unread" is bookkept by the plugin (was running last tick, stopped now, never opened), persisted in localStorage, and cleared on open/re-run/archive. It also paints a small pulsing blue dot on idle session rows that still have live background jobs — the one state the native spinner does not cover.
 
-Install with `dsh plugin add ./dsh-workspace-run-badge`, then refresh the window. Diagnostics: `__wsrunBadge.diag` in the browser console. Verified on DSH `0.4.0-alpha.1` (desktop). No `engines.dsh` declared; open an issue with console logs if it fails to load.
+Install with `dsh plugin add ./dsh-workspace-status-lights`, then refresh the window. Diagnostics: `__wsrunBadge.diag` in the browser console. Verified on DSH `0.4.0-alpha.1` (desktop). No `engines.dsh` declared; open an issue with console logs if it fails to load.
 
 MIT licensed. PRs welcome.

@@ -1,5 +1,5 @@
 window.__ModuleLoader__.load({
-  id: 'dsh-workspace-run-badge',
+  id: 'dsh-workspace-status-lights',
   factory(require) {
     /* ── 原理 ────────────────────────────────────────────────────────────────
      * 工作区折叠后，里面的会话行不渲染，靠猜 DOM 的方案行不通。
@@ -18,7 +18,7 @@ window.__ModuleLoader__.load({
     const BADGE_ATTR = 'data-wsrun-badge'
     const STATE_ATTR = 'data-wsrun-state'
     const SESSION_JOB_ATTR = 'data-wsrun-session-job'
-    const STYLE_ID = 'dsh-workspace-run-badge'
+    const STYLE_ID = 'dsh-workspace-status-lights'
     /* 样式带版本：HMR 只热换 JS 时，旧的 <style> 会残留导致新状态没有样式；
      * injectStyle 检测版本不符就整体替换。 */
     const STYLE_VERSION = '3'
@@ -129,7 +129,7 @@ window.__ModuleLoader__.load({
 
     /* “完成未读”记账：上一拍在跑、这一拍停了、且用户没打开过 → 未读；
      * 打开（mainView>0）或再次运行才清除；localStorage 持久化，刷新不丢。 */
-    const UNREAD_KEY = 'dsh-workspace-run-badge:unread'
+    const UNREAD_KEY = 'dsh-workspace-status-lights:unread'
     const readJsonSet = (key) => {
       try {
         const raw = JSON.parse(window.localStorage.getItem(key) || '[]')
@@ -269,7 +269,8 @@ window.__ModuleLoader__.load({
         }
 
         const diag = { applyDone: false, updates: 0, items: 0, statuses: 0, rows: 0, withInfo: 0, badged: 0, jobs: 0, lastError: null }
-        try { window.__wsrunBadge = { diag, update: () => update() } } catch (_) {}
+        try { window.__wsrunBadge = { diag, update: () => update() } } catch (_) {} // 兼容旧诊断入口
+        try { window.__wsStatusLights = { diag, update: () => update() } } catch (_) {}
 
         /* 后台任务：jobs.state.rows 只包含“被 watch 的会话”的名册，官方只 watch
          * 当前打开的会话；这里把所有会话都 watch 起来，折叠的工作区才不会漏。 */
@@ -405,7 +406,7 @@ window.__ModuleLoader__.load({
             }
             if (!diag.applyDone) {
               diag.applyDone = true
-              try { console.log('[workspace-run-badge] live:', JSON.stringify(diag)) } catch (_) {}
+              try { console.log('[workspace-status-lights] live:', JSON.stringify(diag)) } catch (_) {}
             }
             // 工作区被删除后，行上残留的徽标清掉
             for (const { row, key } of rowsFound) {
@@ -463,7 +464,7 @@ window.__ModuleLoader__.load({
             const style = document.getElementById(STYLE_ID)
             if (style !== null) style.remove()
           }
-        }, 'workspace-run-badge: subscribe workspaces & session status')
+        }, 'workspace-status-lights: subscribe workspaces & session status')
       },
     }
   },
