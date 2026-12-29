@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const SESS_ATTR = 'data-wsl-sess'
     const LEGACY_SESS_ATTR = 'data-wsrun-session-job'
     const STYLE_ID = 'dsh-workspace-status-lights'
-    const STYLE_VERSION = '8'
+    const STYLE_VERSION = '9'
     const REFRESH_MS = 1000
 
     /* 四态视觉规范（会话行与工作区徽标共用），色系取行业最大公约数
@@ -98,6 +98,7 @@ window.__ModuleLoader__.load({
   align-items:center;
   gap:4px;
   margin-left:auto;
+  margin-right:8px;
   flex:none;
   height:18px;
   padding:0 6px 0 4px;
@@ -286,13 +287,22 @@ window.__ModuleLoader__.load({
     }
 
     const ensureBadge = (row) => {
-      let badge = row.querySelector(':scope > .wsrun-badge')
+      let badge = row.querySelector('.wsrun-badge')
       if (badge === null) {
         badge = document.createElement('span')
         badge.className = 'wsrun-badge'
         const count = document.createElement('span')
         count.className = 'wsrun-count'
         badge.appendChild(count)
+      }
+      /* 位置：始终位于操作按钮组（新建会话 / 更多）左边；无操作按钮组时贴行尾。
+       * 这样 hover 弹出按钮时按钮仍在默认最右端，徽标只是左移让位。 */
+      const actions = row.querySelector(':scope > [class*="_rowActions"]')
+      if (actions !== null) {
+        if (badge.parentElement !== row || actions.previousElementSibling !== badge) {
+          actions.parentElement.insertBefore(badge, actions)
+        }
+      } else if (badge.parentElement !== row || row.lastElementChild !== badge) {
         row.appendChild(badge)
       }
       return badge
