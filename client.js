@@ -21,7 +21,7 @@ window.__ModuleLoader__.load({
     const STYLE_ID = 'dsh-workspace-status-lights'
     /* 样式带版本：HMR 只热换 JS 时，旧的 <style> 会残留导致新状态没有样式；
      * injectStyle 检测版本不符就整体替换。 */
-    const STYLE_VERSION = '4'
+    const STYLE_VERSION = '5'
     const SIDEBAR_SCOPE = '[class*="_sidebar"]'
     const REFRESH_MS = 1000
 
@@ -81,13 +81,14 @@ window.__ModuleLoader__.load({
   background:#fcc419;
   animation:wsrun-pulse 1.6s ease-in-out infinite;
 }
+/* 浅紫 = 完成未读（平静的信息色，非警告） */
 .wsrun-badge[data-kind="unread"]{
-  color:#fdba74;
-  background:rgb(251 146 60 / .13);
-  outline:1px solid rgb(251 146 60 / .32);
+  color:#d0bfff;
+  background:rgb(177 151 252 / .12);
+  outline:1px solid rgb(177 151 252 / .30);
 }
 .wsrun-badge[data-kind="unread"] .wsrun-dot{
-  background:#fb923c;
+  background:#b197fc;
 }
 @keyframes wsrun-pulse{
   0%,100%{opacity:1}

@@ -24,7 +24,7 @@ DeepSeek Harness 侧栏工作区运行徽标：**工作区折叠时也能一眼�
 |---|---|---|---|---|
 | 1 | 会话执行中 | 🟢 绿 `● n`（圆点脉动） | 有会话的 agent 回合正在执行（含 subagent 编排期间） | 回合结束 |
 | 2 | 后台任务运行中 | 🔵 蓝 `● n`（圆点脉动） | 会话空闲，但名下有存活的 jobs（status=running/stopping） | 任务结束 |
-| 3 | 完成未读 | 🟠 橙 `● n`（圆点常亮） | 上一拍在跑、这一拍停了、且你没打开它 | 打开会话，或再次运行 |
+| 3 | 完成未读 | 🟣 浅紫 `● n`（圆点常亮，非警告色） | 上一拍在跑、这一拍停了、且你没打开它 | 打开会话，或再次运行 |
 | — | 空闲已读 | 无徽标 | — | — |
 
 同一工作区同时命中多种状态时，徽标按优先级只显示一种（数量对应该状态），悬浮提示合并列出全部，如：`1 个会话运行中 · 2 个后台任务 · 1 个完成未读`。
@@ -72,7 +72,7 @@ When a workspace is collapsed its session rows are not rendered, so spinners and
 |---|---|---|---|
 | 1 | Agent turn running | 🟢 green `● n` (pulsing) | turn ends |
 | 2 | Background job alive | 🔵 blue `● n` (pulsing) | job settles |
-| 3 | Completed · unread | 🟠 orange `● n` (solid) | session opened, or runs again |
+| 3 | Completed · unread | 🟣 light violet `● n` (solid, non-warning) | session opened, or runs again |
 | — | Idle / read | no badge | — |
 
 When several states apply, the badge shows the highest-priority one; the tooltip lists all (`1 running · 2 background jobs · 1 unread`). "Completed · unread" is bookkept by the plugin (was running last tick, stopped now, never opened), persisted in localStorage, and cleared on open/re-run/archive. It also paints a small pulsing blue dot on idle session rows that still have live background jobs — the one state the native spinner does not cover.
