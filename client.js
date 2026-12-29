@@ -435,7 +435,10 @@ window.__ModuleLoader__.load({
             }
             for (const { row, id } of sessionRows) {
               const status = statuses.get(id)
-              const kind = kindOfSession(status, liveJobs.get(id) || 0)
+              let kind = kindOfSession(status, liveJobs.get(id) || 0)
+              /* 兜底：官方行内隐藏的 StateDot 仍带 data-state="warning"（审批/提问/评审），
+               * 即使 uiSession 快照读取失败，展开的会话行也能正确显示为“等待你处理”。 */
+              if (kind !== 'waiting' && row.querySelector('[data-state="warning"]') !== null) kind = 'waiting'
               const ind = ensureSessionIndicator(row)
               ensureGlyph(ind, kind)
               const title = kind === null ? '' : STATE_META[kind].label
