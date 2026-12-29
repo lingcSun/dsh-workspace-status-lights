@@ -22,12 +22,12 @@ DeepSeek Harness 侧栏工作区运行徽标：**工作区折叠时也能一眼�
 
 会话行行首与工作区行右侧徽标使用**同一套图形、颜色与动效**（工作区徽标多一个聚合数量），会话行行首状态位由本插件统一接管（官方"已完成"绿点不再出现，避免与执行中混淆）：
 
-| 优先级 | 状态 | 图形与颜色 | 动效 | 触发条件 | 清除条件 |
+| 优先级 | 状态 | 图形与颜色（Tailwind / Primer 色阶） | 动效 | 触发条件 | 清除条件 |
 |---|---|---|---|---|---|
-| 1 | 等待你处理 | 🟡 琥珀圆形叹号 `#fbbf24` | 呼吸明暗（1.8s） | 卡在待审批 / 待回答 / 待评审 | 处理完审批/问题 |
-| 2 | 会话执行中 | 🟢 翠绿圆弧 spinner `#34d399` | 匀速旋转（0.85s） | 有会话回合正在执行（含 subagent 编排） | 回合结束 |
-| 3 | 后台任务运行中 | 🔵 天蓝点 + 外扩波纹 `#4dabf7` | 波纹扩散（1.8s） | 会话空闲，但名下有存活 jobs（running/stopping） | 任务结束 |
-| 4 | 完成未读 | 🟣 浅紫实心点 + 细环 `#b197fc` | **完全静止**（安静提醒） | 跑完且你没打开看 | 打开会话，或再次运行 |
+| 1 | 等待你处理 | 🟡 琥珀圆形叹号 `#f59e0b`（amber-500，Primer attention） | 呼吸明暗（1.8s） | 卡在待审批 / 待回答 / 待评审 | 处理完审批/问题 |
+| 2 | 会话执行中 | 🔵 蓝圆弧 spinner `#3b82f6`（blue-500，Primer accent） | 匀速旋转（0.85s） | 有会话回合正在执行（含 subagent 编排） | 回合结束 |
+| 3 | 后台任务运行中 | 🩵 青点 + 外扩波纹 `#06b6d4`（cyan-500） | 波纹扩散（1.8s） | 会话空闲，但名下有存活 jobs（running/stopping） | 任务结束 |
+| 4 | 完成未读 | 🟣 浅紫实心点 + 细环 `#c4b5fd`（violet-300，Primer done 浅化） | **完全静止**（安静提醒） | 跑完且你没打开看 | 打开会话，或再次运行 |
 | — | 空闲已读 | 无（16px 透明占位，标题不跳动） | — | — | — |
 
 设计原则：**形状比颜色先传达语义**——转圈=正在干、叹号=需要你、波纹=后台活着、静止紫点=留了个结果。运动中的状态都在动，只有"完成未读"完全静止。同一工作区命中多种状态时，徽标按优先级只显示最高的一种（数量对应该状态），悬浮提示合并列出全部。
@@ -73,10 +73,10 @@ Workspace badges (right end of each workspace row) and session-row indicators (l
 
 | Priority | State | Glyph & color | Motion | Cleared when |
 |---|---|---|---|---|
-| 1 | Waiting for you | 🟡 amber `!` badge `#fbbf24` | breathing (1.8s) | approval/question answered |
-| 2 | Turn running | 🟢 emerald arc spinner `#34d399` | spinning (0.85s) | turn ends |
-| 3 | Background job alive | 🔵 blue dot + ripple `#4dabf7` | ripple (1.8s) | job settles |
-| 4 | Completed · unread | 🟣 soft violet dot `#b197fc` | **none** (quiet) | session opened, or runs again |
+| 1 | Waiting for you | 🟡 amber `!` badge `#f59e0b` (amber-500) | breathing (1.8s) | approval/question answered |
+| 2 | Turn running | 🔵 blue arc spinner `#3b82f6` (blue-500) | spinning (0.85s) | turn ends |
+| 3 | Background job alive | 🩵 cyan dot + ripple `#06b6d4` (cyan-500) | ripple (1.8s) | job settles |
+| 4 | Completed · unread | 🟣 soft violet dot `#c4b5fd` (violet-300) | **none** (quiet) | session opened, or runs again |
 | — | Idle / read | empty 16px seat (no layout shift) | — | — |
 
 Shape carries meaning before color (spinning = working, `!` = needs you, ripple = background alive, still violet dot = result waiting). Workspace badges aggregate counts and show the highest-priority state; hover tooltips list all.

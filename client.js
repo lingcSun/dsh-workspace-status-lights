@@ -19,14 +19,15 @@ window.__ModuleLoader__.load({
     const SESS_ATTR = 'data-wsl-sess'
     const LEGACY_SESS_ATTR = 'data-wsrun-session-job'
     const STYLE_ID = 'dsh-workspace-status-lights'
-    const STYLE_VERSION = '7'
+    const STYLE_VERSION = '8'
     const REFRESH_MS = 1000
 
-    /* 四态视觉规范（会话行与工作区徽标共用）：
-     *   waiting 琥珀  —— 圆形叹号徽章，呼吸明暗     （等你处理，最高优先级）
-     *   running 翠绿  —— 圆弧 spinner               （会话回合执行中）
-     *   jobs    天蓝  —— 实心点 + 外扩波纹环        （后台任务存活）
-     *   unread  浅紫  —— 实心点 + 细环，完全静止    （完成未读，安静不打扰） */
+    /* 四态视觉规范（会话行与工作区徽标共用），色系取行业最大公约数
+     *（Tailwind 标准色阶 + GitHub Primer 语义色 + 交通灯惯例）：
+     *   waiting 琥珀 amber-500 —— 圆形叹号徽章，呼吸明暗     （待审批/待回答，需关注）
+     *   running 蓝   blue-500  —— 圆弧 spinner               （会话执行中，信息/进行中）
+     *   jobs    青   cyan-500  —— 实心点 + 外扩波纹环        （后台任务，蓝族浅色支线）
+     *   unread  浅紫 violet-300—— 实心点 + 细环，完全静止    （完成未读，Primer done 浅化） */
     const STATE_META = {
       waiting: { label: '等待你处理', unit: '个会话等你处理' },
       running: { label: '执行中', unit: '个会话运行中' },
@@ -48,33 +49,33 @@ window.__ModuleLoader__.load({
 .wsl-svg{width:12px;height:12px;display:block;overflow:visible;}
 
 /* waiting：琥珀底 + 深棕叹号，呼吸明暗 */
-.wsl-glyph[data-kind="waiting"]{color:#fbbf24;}
+.wsl-glyph[data-kind="waiting"]{color:#f59e0b;}
 .wsl-glyph[data-kind="waiting"] .wsl-svg{
   animation:wsl-breathe 1.8s ease-in-out infinite;
-  filter:drop-shadow(0 0 3px rgba(251,191,36,.35));
+  filter:drop-shadow(0 0 3px rgba(245,158,11,.35));
 }
 
-/* running：翠绿旋转环 */
-.wsl-glyph[data-kind="running"]{color:#34d399;}
+/* running：蓝色旋转环 */
+.wsl-glyph[data-kind="running"]{color:#3b82f6;}
 .wsl-glyph[data-kind="running"] .wsl-spin{
   animation:wsl-spin .85s linear infinite;
   transform-origin:50% 50%;
 }
 
-/* jobs：天蓝实心点 + 外扩波纹 */
+/* jobs：青色实心点 + 外扩波纹 */
 .wsl-ripple{
   position:relative;
   width:6px;
   height:6px;
   border-radius:50%;
-  background:#4dabf7;
+  background:#06b6d4;
 }
 .wsl-ripple::after{
   content:"";
   position:absolute;
   inset:0;
   border-radius:50%;
-  border:1.5px solid #4dabf7;
+  border:1.5px solid #06b6d4;
   animation:wsl-ripple 1.8s cubic-bezier(.2,.6,.3,1) infinite;
 }
 
@@ -83,8 +84,8 @@ window.__ModuleLoader__.load({
   width:7px;
   height:7px;
   border-radius:50%;
-  background:#b197fc;
-  box-shadow:0 0 0 2px rgba(177,151,252,.22);
+  background:#c4b5fd;
+  box-shadow:0 0 0 2px rgba(196,181,253,.22);
 }
 
 @keyframes wsl-spin{to{transform:rotate(360deg)}}
@@ -107,10 +108,10 @@ window.__ModuleLoader__.load({
   cursor:default;
   user-select:none;
 }
-.wsrun-badge[data-kind="waiting"]{color:#fde68a;background:rgba(251,191,36,.14);outline:1px solid rgba(251,191,36,.34);}
-.wsrun-badge[data-kind="running"]{color:#6ee7b7;background:rgba(52,211,153,.13);outline:1px solid rgba(52,211,153,.32);}
-.wsrun-badge[data-kind="jobs"]{color:#93c5fd;background:rgba(77,171,247,.13);outline:1px solid rgba(77,171,247,.32);}
-.wsrun-badge[data-kind="unread"]{color:#d8c9ff;background:rgba(177,151,252,.12);outline:1px solid rgba(177,151,252,.28);}
+.wsrun-badge[data-kind="waiting"]{color:#fbbf24;background:rgba(245,158,11,.13);outline:1px solid rgba(245,158,11,.32);}
+.wsrun-badge[data-kind="running"]{color:#60a5fa;background:rgba(59,130,246,.14);outline:1px solid rgba(59,130,246,.34);}
+.wsrun-badge[data-kind="jobs"]{color:#22d3ee;background:rgba(6,182,212,.13);outline:1px solid rgba(6,182,212,.32);}
+.wsrun-badge[data-kind="unread"]{color:#ddd6fe;background:rgba(196,181,253,.11);outline:1px solid rgba(196,181,253,.26);}
 
 /* ── 会话行行首指示器：接管官方状态位，隐藏官方 StateDot（含完成绿点） ── */
 [${SESS_ATTR}] [data-state]{display:none!important;}
