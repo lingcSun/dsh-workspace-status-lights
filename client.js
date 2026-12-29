@@ -8,6 +8,7 @@ window.__ModuleLoader__.load({
      *                                  completionUnread / completionFailed
      *                                  （rc.1 官方状态表，Host 阅读记录 + 状态事件）
      *   jobs.state 名册              → 存活的后台任务（插件全量 watchRows）
+     *   sessions.list 投影            → subagentCatalog 中仍在运行的子代理
      *   workspaces.list 快照         → 工作区的 sessionIds
      * 工作区行右端画聚合徽标（图形 + 数量），会话行行首画同一套状态图形；
      * 会话行挂 data-wsl-sess 隐藏官方 StateDot，保证两级视觉语言一致。 */
@@ -18,20 +19,22 @@ window.__ModuleLoader__.load({
     const STATE_ATTR = 'data-wsrun-state'
     const SESS_ATTR = 'data-wsl-sess'
     const STYLE_ID = 'dsh-workspace-status-lights'
-    const STYLE_VERSION = '10'
+    const STYLE_VERSION = '11'
     const REFRESH_MS = 1000
 
     /* 五态视觉规范（会话行与工作区徽标共用），色系取行业最大公约数
      *（Tailwind 标准色阶 + GitHub Primer 语义色 + 交通灯惯例）：
      *   waiting 琥珀 amber-500 —— 圆形叹号徽章，呼吸明暗     （待审批/待回答，需关注）
-     *   running 蓝   blue-500  —— 圆弧 spinner               （会话执行中，信息/进行中）
-     *   jobs    青   cyan-500  —— 实心点 + 外扩波纹环        （后台任务，蓝族浅色支线）
+     *   running 蓝   blue-500  —— 圆弧 spinner               （会话自己的 Agent 回合执行中）
+     *   keeping 青   cyan-500  —— 实心点 + 外扩波纹环        （父回合已结束，但派生的后台任务 / 子代理仍在跑）
      *   failed  红   red-500   —— 圆形叉号，静止             （未读且执行失败，error）
-     *   unread  浅紫 violet-300—— 实心点 + 细环，完全静止    （完成未读，Primer done 浅化） */
+     *   unread  浅紫 violet-300—— 实心点 + 细环，完全静止    （完成未读，Primer done 浅化）
+     * running 优先于 keeping：父会话自己还在跑时按官方口径只显示 running，
+     * keeping 的活动数仍进入悬浮提示，不丢信息。 */
     const STATE_META = {
       waiting: { label: '等待你处理', unit: '个会话等你处理' },
       running: { label: '执行中', unit: '个会话运行中' },
-      jobs: { label: '后台任务运行中', unit: '个后台任务在跑' },
+      keeping: { label: '后台运行中', unit: '个后台任务或子代理运行中' },
       failed: { label: '执行失败未读', unit: '个执行失败未读' },
       unread: { label: '完成未读', unit: '个完成未读' },
     }
@@ -63,7 +66,7 @@ window.__ModuleLoader__.load({
   transform-origin:50% 50%;
 }
 
-/* jobs：青色实心点 + 外扩波纹 */
+/* keeping：青色实心点 + 外扩波纹（后台任务 / 子代理仍在延续） */
 .wsl-ripple{
   position:relative;
   width:6px;
@@ -116,7 +119,7 @@ window.__ModuleLoader__.load({
 }
 .wsrun-badge[data-kind="waiting"]{color:#fbbf24;background:rgba(245,158,11,.13);outline:1px solid rgba(245,158,11,.32);}
 .wsrun-badge[data-kind="running"]{color:#60a5fa;background:rgba(59,130,246,.14);outline:1px solid rgba(59,130,246,.34);}
-.wsrun-badge[data-kind="jobs"]{color:#22d3ee;background:rgba(6,182,212,.13);outline:1px solid rgba(6,182,212,.32);}
+.wsrun-badge[data-kind="keeping"]{color:#22d3ee;background:rgba(6,182,212,.13);outline:1px solid rgba(6,182,212,.32);}
 .wsrun-badge[data-kind="failed"]{color:#fca5a5;background:rgba(239,68,68,.13);outline:1px solid rgba(239,68,68,.32);}
 .wsrun-badge[data-kind="unread"]{color:#ddd6fe;background:rgba(196,181,253,.11);outline:1px solid rgba(196,181,253,.26);}
 
@@ -195,14 +198,39 @@ window.__ModuleLoader__.load({
       return { statuses: result, ok }
     }
 
-    /* 单会话聚合 kind（与工作区同一套优先级） */
-    const kindOfSession = (status, jobCount) => {
+    /* 单会话聚合 kind（与工作区同一套优先级）：父 running 优先于 keeping */
+    const kindOfSession = (status, keepingCount) => {
       if (status !== null && status !== undefined && status.waiting === true) return 'waiting'
       if (status !== null && status !== undefined && status.running === true) return 'running'
-      if (jobCount > 0) return 'jobs'
+      if (keepingCount > 0) return 'keeping'
       if (status !== null && status !== undefined && status.failed === true) return 'failed'
       if (status !== null && status !== undefined && status.unread === true) return 'unread'
       return null
+    }
+
+    /* 与官方 ui-workspace 的 runningChildCount 同式：
+     * 从父会话的 subagentCatalog 投影取仍在运行（状态表优先、列表兜底）的子代理数。 */
+    const runningSubagentCountOf = (sessions, statuses, parentId) => {
+      try {
+        const list = sessions && sessions.list
+        const snapshot = list && typeof list.getSnapshot === 'function' ? list.getSnapshot() : null
+        const catalog = snapshot !== null && snapshot.projectionsBySession !== null && snapshot.projectionsBySession !== undefined
+          ? snapshot.projectionsBySession[parentId]?.values?.subagentCatalog
+          : undefined
+        if (!Array.isArray(catalog)) return 0
+        let count = 0
+        for (const child of catalog) {
+          const id = child && (child.id || child.sessionId)
+          if (!id) continue
+          const status = statuses.get(id)
+          const running = status !== undefined ? status.running
+            : Boolean(snapshot.byId && snapshot.byId[id] && snapshot.byId[id].running === true)
+          if (running === true) count += 1
+        }
+        return count
+      } catch (_) {
+        return 0
+      }
     }
 
     /* 构建/复用统一图形：只在 kind 变化时重建内部 DOM，避免打断 CSS 动画 */
@@ -225,7 +253,7 @@ window.__ModuleLoader__.load({
         glyph.innerHTML = '<svg class="wsl-svg" viewBox="0 0 12 12"><circle cx="6" cy="6" r="5" fill="currentColor"/><path d="M6 3.1v3.3" stroke="#3a2900" stroke-width="1.5" stroke-linecap="round"/><circle cx="6" cy="8.4" r=".85" fill="#3a2900"/></svg>'
       } else if (kind === 'running') {
         glyph.innerHTML = '<svg class="wsl-svg wsl-spin" viewBox="0 0 12 12"><circle cx="6" cy="6" r="4.2" fill="none" stroke="currentColor" stroke-opacity=".24" stroke-width="1.8"/><path d="M6 1.8A4.2 4.2 0 0 1 10.2 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>'
-      } else if (kind === 'jobs') {
+      } else if (kind === 'keeping') {
         glyph.innerHTML = '<span class="wsl-ripple"></span>'
       } else if (kind === 'failed') {
         glyph.innerHTML = '<svg class="wsl-svg" viewBox="0 0 12 12"><circle cx="6" cy="6" r="5" fill="currentColor"/><path d="M4.1 4.1l3.8 3.8M7.9 4.1l-3.8 3.8" stroke="#fff" stroke-width="1.3" stroke-linecap="round"/></svg>'
@@ -369,6 +397,7 @@ window.__ModuleLoader__.load({
             diag.updates += 1
             injectStyle()
             const workspaces = resolve('workspaces')
+            const sessions = resolve('sessions')
             const statusService = rawOf(resolve('uiSession:sessionStatus'))
             const jobsService = resolve('jobs')
             const items = workspaceItems(workspaces)
@@ -391,7 +420,7 @@ window.__ModuleLoader__.load({
             diag.items = items.length
             diag.statuses = statuses.size
 
-            // ── 1. 会话行：统一四态图形，接管行首状态位 ──
+            // ── 1. 会话行：统一五态图形，接管行首状态位 ──
             const sessionRows = []
             for (const row of document.querySelectorAll('[data-row-key]')) {
               const key = row.getAttribute('data-row-key') || ''
@@ -399,7 +428,8 @@ window.__ModuleLoader__.load({
             }
             for (const { row, id } of sessionRows) {
               const status = statuses.get(id)
-              let kind = kindOfSession(status, liveJobs.get(id) || 0)
+              const keeping = (liveJobs.get(id) || 0) + runningSubagentCountOf(sessions, statuses, id)
+              let kind = kindOfSession(status, keeping)
               /* 兜底：官方行内隐藏的 StateDot 仍带 data-state="warning"（审批/提问/评审），
                * 即使 uiSession 快照读取失败，展开的会话行也能正确显示为“等待你处理”。 */
               if (kind !== 'waiting' && row.querySelector('[data-state="warning"]') !== null) kind = 'waiting'
@@ -414,21 +444,24 @@ window.__ModuleLoader__.load({
             for (const item of items) {
               let waiting = 0
               let running = 0
+              let keeping = 0
               let jobs = 0
+              let subagents = 0
               let failed = 0
               let unread = 0
               const ids = Array.isArray(item.sessionIds) ? item.sessionIds : []
               for (const id of ids) {
                 const jobCount = liveJobs.get(id) || 0
+                const subCount = runningSubagentCountOf(sessions, statuses, id)
                 const status = statuses.get(id)
-                const kind = kindOfSession(status, jobCount)
-                if (kind === 'waiting') { waiting += 1; if (jobCount > 0) jobs += jobCount }
-                else if (kind === 'running') { running += 1; if (jobCount > 0) jobs += jobCount }
-                else if (kind === 'jobs') jobs += 1
+                const kind = kindOfSession(status, jobCount + subCount)
+                if (kind === 'waiting') { waiting += 1; jobs += jobCount; subagents += subCount }
+                else if (kind === 'running') { running += 1; jobs += jobCount; subagents += subCount }
+                else if (kind === 'keeping') { keeping += jobCount + subCount; jobs += jobCount; subagents += subCount }
                 else if (kind === 'failed') failed += 1
                 else if (kind === 'unread') unread += 1
               }
-              counts.set(item.workspaceId, { waiting, running, jobs, failed, unread, title: typeof item.title === 'string' ? item.title : '' })
+              counts.set(item.workspaceId, { waiting, running, keeping, jobs, subagents, failed, unread, title: typeof item.title === 'string' ? item.title : '' })
             }
 
             const rowsFound = collectWorkspaceRows()
@@ -439,16 +472,16 @@ window.__ModuleLoader__.load({
               const info = counts.get(key) || [...counts.values()].find(c => c.title === key)
               if (info === undefined) { clearBadge(row); continue }
               withInfo.add(key)
-              if (info.waiting === 0 && info.running === 0 && info.jobs === 0 && info.failed === 0 && info.unread === 0) { clearBadge(row); continue }
+              if (info.waiting === 0 && info.running === 0 && info.keeping === 0 && info.failed === 0 && info.unread === 0) { clearBadge(row); continue }
               row.setAttribute(BADGE_ATTR, '1')
               const badge = ensureBadge(row)
               const kind = info.waiting > 0 ? 'waiting'
                 : info.running > 0 ? 'running'
-                : info.jobs > 0 ? 'jobs'
+                : info.keeping > 0 ? 'keeping'
                 : info.failed > 0 ? 'failed' : 'unread'
               const total = kind === 'waiting' ? info.waiting
                 : kind === 'running' ? info.running
-                : kind === 'jobs' ? info.jobs
+                : kind === 'keeping' ? info.keeping
                 : kind === 'failed' ? info.failed : info.unread
               if (badge.getAttribute('data-kind') !== kind) badge.setAttribute('data-kind', kind)
               ensureGlyph(badge, kind)
@@ -458,6 +491,7 @@ window.__ModuleLoader__.load({
               if (info.waiting > 0) parts.push(`${info.waiting} 个会话等你处理`)
               if (info.running > 0) parts.push(`${info.running} 个会话运行中`)
               if (info.jobs > 0) parts.push(`${info.jobs} 个后台任务在跑`)
+              if (info.subagents > 0) parts.push(`${info.subagents} 个子代理运行中`)
               if (info.failed > 0) parts.push(`${info.failed} 个执行失败未读`)
               if (info.unread > 0) parts.push(`${info.unread} 个完成未读`)
               const label = parts.join(' · ')
@@ -483,10 +517,13 @@ window.__ModuleLoader__.load({
           injectStyle()
           const disposers = []
           const workspaces = resolve('workspaces')
+          const sessions = resolve('sessions')
           const statusService = rawOf(resolve('uiSession:sessionStatus'))
           const jobsService = resolve('jobs')
           const list = workspaces && workspaces.list
           if (list && typeof list.subscribe === 'function') disposers.push(list.subscribe(update))
+          const sessionList = sessions && sessions.list
+          if (sessionList && typeof sessionList.subscribe === 'function') disposers.push(sessionList.subscribe(update))
           if (statusService && typeof statusService.subscribe === 'function') disposers.push(statusService.subscribe(update))
           const jobsState = jobsService && jobsService.state
           if (jobsState && typeof jobsState.subscribe === 'function') disposers.push(jobsState.subscribe(update))

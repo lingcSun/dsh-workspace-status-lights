@@ -14,9 +14,10 @@ DeepSeek Harness 侧栏工作区与会话状态灯：**工作区折叠时也能�
 
 - `uiSession:sessionStatus`（`@deepseek-ai/dsh-client-ui-session-status`）→ 每个会话的 `running`、`pendingInteraction`、`completionUnread`、`completionFailed`；由宿主阅读记录驱动，连接同一宿主的前端共享已读/未读
 - `jobs.state` 名册 → 每个会话名下存活的后台任务（插件会把**所有会话**纳入 `watchRows`，官方 UI 只 watch 当前打开的会话）
+- `sessions.list.projectionsBySession[parent].values.subagentCatalog` → 父会话下仍在运行的子代理（与官方 `ui-workspace` 的 `runningChildCount` 同式）
 - `workspaces.list` 快照 → 每个工作区包含哪些会话
 
-三者相乘，把同一套状态灯画到工作区行右端（`data-row-key="workspace:<id>"`）和会话行行首，折叠/展开都可见。插件**不自建未读记账、不写 localStorage**，也未直接依赖 `sessions.list` / `uiSession.pendingInteractions`，全部复用 rc.1 官方状态表。
+四者相乘，把同一套状态灯画到工作区行右端（`data-row-key="workspace:<id>"`）和会话行行首，折叠/展开都可见。插件**不自建未读记账、不写 localStorage**，也未直接依赖 `uiSession.pendingInteractions`，全部复用 rc.1 官方状态表与投影。
 
 ### 统一状态语言（工作区行与会话行共用）
 
@@ -25,8 +26,10 @@ DeepSeek Harness 侧栏工作区与会话状态灯：**工作区折叠时也能�
 | 优先级 | 状态 | 图形与颜色（Tailwind / Primer 色阶） | 动效 | 触发条件 | 清除条件 |
 |---|---|---|---|---|---|
 | 1 | 等待你处理 | 🟡 琥珀圆形叹号 `#f59e0b`（amber-500，Primer attention） | 呼吸明暗（1.8s） | `pendingInteraction` 非空（待审批/待回答/待评审） | 处理完交互 |
-| 2 | 会话执行中 | 🔵 蓝圆弧 spinner `#3b82f6`（blue-500，Primer accent） | 匀速旋转（0.85s） | `running === true`（含 subagent 编排） | 回合结束 |
-| 3 | 后台任务运行中 | 🩵 青点 + 外扩波纹 `#06b6d4`（cyan-500） | 波纹扩散（1.8s） | 名下有存活 jobs（running/stopping） | 任务结束 |
+| 2 | 会话执行中（running） | 🔵 蓝圆弧 spinner `#3b82f6`（blue-500，Primer accent） | 匀速旋转（0.85s） | `running === true`：会话**自己的 Agent 回合**在执行 | 回合结束 |
+| 3 | 后台延续中（keeping） | 🩵 青点 + 外扩波纹 `#06b6d4`（cyan-500） | 波纹扩散（1.8s） | 父回合已结束，但派生的后台任务或独立 subagent 仍在跑 | 任务/子代理结束 |
+
+`running` 与 `keeping` 分开：**running 只表示父会话自己的 Agent 在跑**（来自 `agent/status`），**keeping 表示父已退场、活儿还在延续**（后台任务 + `subagentCatalog` 中仍在运行的子代理）。按官方口径 `running` 优先于 `keeping`——父在等子时只显示蓝环，keeping 的活动数仍写入悬浮提示，不丢信息。
 | 4 | 执行失败未读 | 🔴 红圆形叉号 `#ef4444`（red-500，Primer danger） | 静止 | `completionUnread && completionFailed` | 已读或再次运行 |
 | 5 | 完成未读 | 🟣 浅紫实心点 + 细环 `#c4b5fd`（violet-300，Primer done 浅化） | **完全静止**（安静提醒） | `completionUnread === true` | 已读或再次运行 |
 | — | 空闲已读 | 无（16px 透明占位，标题不跳动） | — | — | — |
@@ -70,9 +73,10 @@ When a workspace is collapsed its session rows are not rendered, so native spinn
 
 - `uiSession:sessionStatus` (`@deepseek-ai/dsh-client-ui-session-status`) → `running`, `pendingInteraction`, `completionUnread`, `completionFailed` per session, backed by Host reading records shared across frontends
 - `jobs.state` roster → live background jobs (the plugin watches **all** sessions, not just the open one)
+- `sessions.list.projectionsBySession[parent].values.subagentCatalog` → running child subagents (same derivation as official `ui-workspace`)
 - `workspaces.list` snapshot → each workspace's `sessionIds`
 
-No custom unread bookkeeping, no localStorage, and no direct dependency on `sessions.list` or `uiSession.pendingInteractions`.
+No custom unread bookkeeping, no localStorage, and no direct dependency on `uiSession.pendingInteractions`.
 
 Workspace badges (right end of each workspace row) and session-row indicators (leading seat) share **one visual language** — session leading status dots are owned by this plugin, replacing the native `StateDot`:
 
@@ -80,12 +84,12 @@ Workspace badges (right end of each workspace row) and session-row indicators (l
 |---|---|---|---|---|
 | 1 | Waiting for you | 🟡 amber `!` badge `#f59e0b` | breathing (1.8s) | pending interaction resolved |
 | 2 | Turn running | 🔵 blue arc spinner `#3b82f6` | spinning (0.85s) | turn ends |
-| 3 | Background job alive | 🩵 cyan dot + ripple `#06b6d4` | ripple (1.8s) | job settles |
+| 3 | Background continuation (keeping) | 🩵 cyan dot + ripple `#06b6d4` | ripple (1.8s) | jobs / subagents settle |
 | 4 | Failed · unread | 🔴 red `×` badge `#ef4444` | none | marked read, or runs again |
 | 5 | Completed · unread | 🟣 soft violet dot `#c4b5fd` | **none** (quiet) | marked read, or runs again |
 | — | Idle / read | empty 16px seat (no layout shift) | — | — |
 
-Shape carries meaning before color; workspace badges aggregate counts and show the highest-priority state, with tooltips listing all. All animations respect `prefers-reduced-motion`.
+Shape carries meaning before color; `running` (this session's own Agent turn) outranks `keeping` (spawned jobs / subagents still alive once the parent turn has ended), matching the official sidebar's precedence while keeping the keeping counts in the tooltip. Workspace badges aggregate counts and show the highest-priority state; hover tooltips list all. All animations respect `prefers-reduced-motion`.
 
 Install with `dsh plugin add github:lingcSun/dsh-workspace-status-lights`, then refresh the window. Diagnostics: `__wsStatusLights.diag` in the browser console (`uiOk`/`waiting`/`failed`/`unread` confirm official status-table reads). Targets DSH `0.4.0-rc.1`+; the older alpha `uiSession.sessionStatus` field is not supported.
 
