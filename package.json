@@ -1,6 +1,6 @@
 {
   "name": "dsh-workspace-status-lights",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "DeepSeek Harness 侧栏工作区与会话状态灯：工作区折叠时也能一眼看到状态。黄=等你处理（审批/提问），蓝=执行中，青=后台任务存活，浅紫=跑完未读；工作区徽标与会话行指示器共用同一套图形与动效。",
   "keywords": [
     "deepseek",
@@ -30,6 +30,7 @@
       "inject": [
         "@deepseek-ai/dsh-client-ui-workspace",
         "@deepseek-ai/dsh-client-ui-session",
+        "@deepseek-ai/dsh-client-ui-session-status",
         "@deepseek-ai/dsh-api-job-controller"
       ]
     }

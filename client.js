@@ -4,34 +4,35 @@ window.__ModuleLoader__.load({
     /* ── 原理 ────────────────────────────────────────────────────────────────
      * 工作区折叠后里面的会话行不渲染，靠会话行 DOM 的方案都会失效。
      * 本插件从客户端状态服务取权威数据：
-     *   sessions.list.getSnapshot().byId[id]  → 会话 running / retainedBy.mainView
-     *   uiSession.sessionStatus（若可用）      → pendingInteraction（待审批/回答/评审）
-     *   jobs.state 名册                        → 存活的后台任务（插件全量 watchRows）
-     *   workspaces.list 快照                   → 工作区的 sessionIds
+     *   uiSession:sessionStatus 快照 → 每个会话的 running / pendingInteraction /
+     *                                  completionUnread / completionFailed
+     *                                  （rc.1 官方状态表，Host 阅读记录 + 状态事件）
+     *   jobs.state 名册              → 存活的后台任务（插件全量 watchRows）
+     *   workspaces.list 快照         → 工作区的 sessionIds
      * 工作区行右端画聚合徽标（图形 + 数量），会话行行首画同一套状态图形；
-     * 会话行挂 data-wsl-sess 隐藏官方 StateDot（含跑完后的绿色“已完成”点），
-     * 保证两级视觉语言完全一致。完成未读由插件自行记账并持久化。 */
+     * 会话行挂 data-wsl-sess 隐藏官方 StateDot，保证两级视觉语言一致。 */
 
     const WORKSPACE_PREFIX = 'workspace:'
     const SESSION_PREFIX = 'session:'
     const BADGE_ATTR = 'data-wsrun-badge'
     const STATE_ATTR = 'data-wsrun-state'
     const SESS_ATTR = 'data-wsl-sess'
-    const LEGACY_SESS_ATTR = 'data-wsrun-session-job'
     const STYLE_ID = 'dsh-workspace-status-lights'
-    const STYLE_VERSION = '9'
+    const STYLE_VERSION = '10'
     const REFRESH_MS = 1000
 
-    /* 四态视觉规范（会话行与工作区徽标共用），色系取行业最大公约数
+    /* 五态视觉规范（会话行与工作区徽标共用），色系取行业最大公约数
      *（Tailwind 标准色阶 + GitHub Primer 语义色 + 交通灯惯例）：
      *   waiting 琥珀 amber-500 —— 圆形叹号徽章，呼吸明暗     （待审批/待回答，需关注）
      *   running 蓝   blue-500  —— 圆弧 spinner               （会话执行中，信息/进行中）
      *   jobs    青   cyan-500  —— 实心点 + 外扩波纹环        （后台任务，蓝族浅色支线）
+     *   failed  红   red-500   —— 圆形叉号，静止             （未读且执行失败，error）
      *   unread  浅紫 violet-300—— 实心点 + 细环，完全静止    （完成未读，Primer done 浅化） */
     const STATE_META = {
       waiting: { label: '等待你处理', unit: '个会话等你处理' },
       running: { label: '执行中', unit: '个会话运行中' },
       jobs: { label: '后台任务运行中', unit: '个后台任务在跑' },
+      failed: { label: '执行失败未读', unit: '个执行失败未读' },
       unread: { label: '完成未读', unit: '个完成未读' },
     }
 
@@ -79,6 +80,10 @@ window.__ModuleLoader__.load({
   animation:wsl-ripple 1.8s cubic-bezier(.2,.6,.3,1) infinite;
 }
 
+/* failed：红色圆形叉号，静止（官方 error 语义） */
+.wsl-glyph[data-kind="failed"]{color:#ef4444;}
+.wsl-glyph[data-kind="failed"] .wsl-svg{filter:drop-shadow(0 0 2px rgba(239,68,68,.30));}
+
 /* unread：浅紫实心点 + 细环，静止（无动画） */
 .wsl-unread-dot{
   width:7px;
@@ -112,6 +117,7 @@ window.__ModuleLoader__.load({
 .wsrun-badge[data-kind="waiting"]{color:#fbbf24;background:rgba(245,158,11,.13);outline:1px solid rgba(245,158,11,.32);}
 .wsrun-badge[data-kind="running"]{color:#60a5fa;background:rgba(59,130,246,.14);outline:1px solid rgba(59,130,246,.34);}
 .wsrun-badge[data-kind="jobs"]{color:#22d3ee;background:rgba(6,182,212,.13);outline:1px solid rgba(6,182,212,.32);}
+.wsrun-badge[data-kind="failed"]{color:#fca5a5;background:rgba(239,68,68,.13);outline:1px solid rgba(239,68,68,.32);}
 .wsrun-badge[data-kind="unread"]{color:#ddd6fe;background:rgba(196,181,253,.11);outline:1px solid rgba(196,181,253,.26);}
 
 /* ── 会话行行首指示器：接管官方状态位，隐藏官方 StateDot（含完成绿点） ── */
@@ -159,90 +165,34 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /* 完成未读记账：上一拍在跑、这一拍停了、且未打开 → 未读；
-     * 打开（mainView>0）或再次运行才清除；localStorage 持久化。 */
-    const UNREAD_KEY = 'dsh-workspace-status-lights:unread'
-    const readJsonSet = (key) => {
-      try {
-        const raw = JSON.parse(window.localStorage.getItem(key) || '[]')
-        return new Set(Array.isArray(raw) ? raw.filter(v => typeof v === 'string') : [])
-      } catch (_) {
-        return new Set()
-      }
-    }
-    const unreadStore = readJsonSet(UNREAD_KEY)
-    const saveUnread = () => {
-      try { window.localStorage.setItem(UNREAD_KEY, JSON.stringify([...unreadStore])) } catch (_) {}
-    }
-    const prevRunning = new Map()
-
-    const hostStatusOf = (sessions) => {
+    /* 官方会话状态表（rc.1 @deepseek-ai/dsh-client-ui-session-status）：
+     * 服务名 uiSession:sessionStatus，快照 Map<sessionId, SessionStatus>：
+     *   running            —— 会话回合执行中（boolean | undefined）
+     *   pendingInteraction —— 待审批/待回答/待评审（非空即等待）
+     *   completionUnread   —— 完成未读（Host 阅读记录，跨前端共享）
+     *   completionFailed   —— 未读且最近一轮执行失败（官方 error 状态）
+     * running / waiting / unread 全部直接取这张官方表，插件不再自己记账，
+     * 也不再写 localStorage。 */
+    const statusOfService = (statusService) => {
       const result = new Map()
-      try {
-        const list = sessions && sessions.list
-        const snapshot = list && typeof list.getSnapshot === 'function' ? list.getSnapshot() : null
-        if (snapshot !== null && snapshot.byId !== null && snapshot.byId !== undefined) {
-          for (const [id, row] of Object.entries(snapshot.byId)) {
-            if (row === null || row === undefined) continue
-            const retained = row.retainedBy
-            const isMain = retained !== null && retained !== undefined && (retained.mainView ?? 0) > 0
-            result.set(id, { running: row.running === true, isMain })
-          }
-        }
-      } catch (_) {}
-      return result
-    }
-
-    /* DSH 0.4.0-rc.1+：uiSession.pendingInteractions 是 {getSnapshot,subscribe}，
-     * 快照为 Map<sessionId, kind|object>（approval / question / plan-review 等），
-     * 有值即表示会话卡在待用户处理。 */
-    const uiStatusSignals = (uiSession) => {
-      const waiting = []
       let ok = false
-      if (uiSession === null || uiSession === undefined) return { waiting, ok }
+      if (statusService === null || statusService === undefined) return { statuses: result, ok }
       try {
-        const pending = uiSession.pendingInteractions
-        if (pending !== null && pending !== undefined && typeof pending.getSnapshot === 'function') {
-          const snap = pending.getSnapshot()
-          if (snap !== null && snap !== undefined && typeof snap.forEach === 'function') {
-            snap.forEach((value, id) => {
-              if (value !== null && value !== undefined) waiting.push(id)
+        const snapshot = typeof statusService.getSnapshot === 'function' ? statusService.getSnapshot() : null
+        if (snapshot !== null && snapshot !== undefined && typeof snapshot.forEach === 'function') {
+          ok = true
+          snapshot.forEach((status, id) => {
+            if (status === null || status === undefined) return
+            result.set(id, {
+              running: status.running === true,
+              waiting: status.pendingInteraction !== null && status.pendingInteraction !== undefined,
+              unread: status.completionUnread === true,
+              failed: status.completionFailed === true,
             })
-            ok = true
-          }
+          })
         }
       } catch (_) {}
-      return { waiting, ok }
-    }
-
-    const reconcileStatus = (sessions, uiSession) => {
-      const ui = uiStatusSignals(uiSession)
-      const waitingIds = new Set(ui.waiting)
-      const host = hostStatusOf(sessions)
-      let dirty = false
-      for (const [id, entry] of host) {
-        const prev = prevRunning.get(id)
-        if (entry.running === true) {
-          if (prev !== true) prevRunning.set(id, true)
-          if (unreadStore.delete(id)) dirty = true
-          continue
-        }
-        prevRunning.set(id, false)
-        if (prev === true && entry.isMain === false && !unreadStore.has(id)) {
-          unreadStore.add(id)
-          dirty = true
-        }
-        if (entry.isMain === true && unreadStore.delete(id)) dirty = true
-      }
-      for (const id of [...unreadStore]) {
-        if (!host.has(id)) { unreadStore.delete(id); dirty = true }
-      }
-      if (dirty) saveUnread()
-      const result = new Map()
-      for (const [id, entry] of host) {
-        result.set(id, { running: entry.running, unread: unreadStore.has(id), waiting: waitingIds.has(id) })
-      }
-      return { statuses: result, uiOk: ui.ok, waiting: waitingIds.size }
+      return { statuses: result, ok }
     }
 
     /* 单会话聚合 kind（与工作区同一套优先级） */
@@ -250,6 +200,7 @@ window.__ModuleLoader__.load({
       if (status !== null && status !== undefined && status.waiting === true) return 'waiting'
       if (status !== null && status !== undefined && status.running === true) return 'running'
       if (jobCount > 0) return 'jobs'
+      if (status !== null && status !== undefined && status.failed === true) return 'failed'
       if (status !== null && status !== undefined && status.unread === true) return 'unread'
       return null
     }
@@ -276,6 +227,8 @@ window.__ModuleLoader__.load({
         glyph.innerHTML = '<svg class="wsl-svg wsl-spin" viewBox="0 0 12 12"><circle cx="6" cy="6" r="4.2" fill="none" stroke="currentColor" stroke-opacity=".24" stroke-width="1.8"/><path d="M6 1.8A4.2 4.2 0 0 1 10.2 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>'
       } else if (kind === 'jobs') {
         glyph.innerHTML = '<span class="wsl-ripple"></span>'
+      } else if (kind === 'failed') {
+        glyph.innerHTML = '<svg class="wsl-svg" viewBox="0 0 12 12"><circle cx="6" cy="6" r="5" fill="currentColor"/><path d="M4.1 4.1l3.8 3.8M7.9 4.1l-3.8 3.8" stroke="#fff" stroke-width="1.3" stroke-linecap="round"/></svg>'
       } else {
         glyph.innerHTML = '<span class="wsl-unread-dot"></span>'
       }
@@ -343,7 +296,6 @@ window.__ModuleLoader__.load({
 
     const clearSessionIndicator = (row) => {
       if (row.hasAttribute(SESS_ATTR)) row.removeAttribute(SESS_ATTR)
-      if (row.hasAttribute(LEGACY_SESS_ATTR)) row.removeAttribute(LEGACY_SESS_ATTR)
       for (const el of row.querySelectorAll('.wsl-ind, .wsrun-session-job, .wsrun-session-wait')) el.remove()
     }
 
@@ -359,9 +311,8 @@ window.__ModuleLoader__.load({
           }
         }
 
-        /* Cordis 服务代理的原始实例：uiSession.sessionStatus 这类字段通过代理读会
-         * 触发“without inject”追踪报错（被兜底吞掉后永远读不到等待状态），
-         * 取回 Symbol.for('cordis.original') 背后的真实实例即可正常读取快照。 */
+        /* Cordis 返回的是可追踪代理；优先取 Symbol.for('cordis.original') 背后的
+         * 真实服务实例，避免代理属性读取受注入约束影响。 */
         const rawOf = (service) => {
           if (service === null || service === undefined) return service
           try {
@@ -372,7 +323,7 @@ window.__ModuleLoader__.load({
           }
         }
 
-        const diag = { applyDone: false, updates: 0, items: 0, statuses: 0, rows: 0, withInfo: 0, badged: 0, jobs: 0, uiOk: false, waiting: 0, lastError: null }
+        const diag = { applyDone: false, updates: 0, items: 0, statuses: 0, rows: 0, withInfo: 0, badged: 0, jobs: 0, uiOk: false, waiting: 0, failed: 0, unread: 0, lastError: null }
         try { window.__wsrunBadge = { diag, update: () => update() } } catch (_) {}
         try { window.__wsStatusLights = { diag, update: () => update() } } catch (_) {}
 
@@ -418,14 +369,23 @@ window.__ModuleLoader__.load({
             diag.updates += 1
             injectStyle()
             const workspaces = resolve('workspaces')
-            const sessions = resolve('sessions')
-            const uiSession = rawOf(resolve('uiSession'))
+            const statusService = rawOf(resolve('uiSession:sessionStatus'))
             const jobsService = resolve('jobs')
             const items = workspaceItems(workspaces)
-            const reconciled = reconcileStatus(sessions, uiSession)
-            const statuses = reconciled.statuses
-            diag.uiOk = reconciled.uiOk
-            diag.waiting = reconciled.waiting
+            const readStatus = statusOfService(statusService)
+            const statuses = readStatus.statuses
+            let waitingCount = 0
+            let failedCount = 0
+            let unreadCount = 0
+            for (const status of statuses.values()) {
+              if (status.waiting) waitingCount += 1
+              else if (status.failed) failedCount += 1
+              else if (status.unread) unreadCount += 1
+            }
+            diag.uiOk = readStatus.ok
+            diag.waiting = waitingCount
+            diag.failed = failedCount
+            diag.unread = unreadCount
             syncJobWatchers(items)
             const liveJobs = liveJobsBySession(jobsService)
             diag.items = items.length
@@ -455,6 +415,7 @@ window.__ModuleLoader__.load({
               let waiting = 0
               let running = 0
               let jobs = 0
+              let failed = 0
               let unread = 0
               const ids = Array.isArray(item.sessionIds) ? item.sessionIds : []
               for (const id of ids) {
@@ -464,9 +425,10 @@ window.__ModuleLoader__.load({
                 if (kind === 'waiting') { waiting += 1; if (jobCount > 0) jobs += jobCount }
                 else if (kind === 'running') { running += 1; if (jobCount > 0) jobs += jobCount }
                 else if (kind === 'jobs') jobs += 1
+                else if (kind === 'failed') failed += 1
                 else if (kind === 'unread') unread += 1
               }
-              counts.set(item.workspaceId, { waiting, running, jobs, unread, title: typeof item.title === 'string' ? item.title : '' })
+              counts.set(item.workspaceId, { waiting, running, jobs, failed, unread, title: typeof item.title === 'string' ? item.title : '' })
             }
 
             const rowsFound = collectWorkspaceRows()
@@ -477,15 +439,17 @@ window.__ModuleLoader__.load({
               const info = counts.get(key) || [...counts.values()].find(c => c.title === key)
               if (info === undefined) { clearBadge(row); continue }
               withInfo.add(key)
-              if (info.waiting === 0 && info.running === 0 && info.jobs === 0 && info.unread === 0) { clearBadge(row); continue }
+              if (info.waiting === 0 && info.running === 0 && info.jobs === 0 && info.failed === 0 && info.unread === 0) { clearBadge(row); continue }
               row.setAttribute(BADGE_ATTR, '1')
               const badge = ensureBadge(row)
               const kind = info.waiting > 0 ? 'waiting'
                 : info.running > 0 ? 'running'
-                : info.jobs > 0 ? 'jobs' : 'unread'
+                : info.jobs > 0 ? 'jobs'
+                : info.failed > 0 ? 'failed' : 'unread'
               const total = kind === 'waiting' ? info.waiting
                 : kind === 'running' ? info.running
-                : kind === 'jobs' ? info.jobs : info.unread
+                : kind === 'jobs' ? info.jobs
+                : kind === 'failed' ? info.failed : info.unread
               if (badge.getAttribute('data-kind') !== kind) badge.setAttribute('data-kind', kind)
               ensureGlyph(badge, kind)
               const countEl = badge.querySelector('.wsrun-count')
@@ -494,6 +458,7 @@ window.__ModuleLoader__.load({
               if (info.waiting > 0) parts.push(`${info.waiting} 个会话等你处理`)
               if (info.running > 0) parts.push(`${info.running} 个会话运行中`)
               if (info.jobs > 0) parts.push(`${info.jobs} 个后台任务在跑`)
+              if (info.failed > 0) parts.push(`${info.failed} 个执行失败未读`)
               if (info.unread > 0) parts.push(`${info.unread} 个完成未读`)
               const label = parts.join(' · ')
               if (badge.getAttribute('title') !== label) badge.setAttribute('title', label)
@@ -518,15 +483,11 @@ window.__ModuleLoader__.load({
           injectStyle()
           const disposers = []
           const workspaces = resolve('workspaces')
-          const sessions = resolve('sessions')
-          const uiSession = rawOf(resolve('uiSession'))
+          const statusService = rawOf(resolve('uiSession:sessionStatus'))
           const jobsService = resolve('jobs')
           const list = workspaces && workspaces.list
           if (list && typeof list.subscribe === 'function') disposers.push(list.subscribe(update))
-          const sessionList = sessions && sessions.list
-          if (sessionList && typeof sessionList.subscribe === 'function') disposers.push(sessionList.subscribe(update))
-          const pendingSource = uiSession && uiSession.pendingInteractions
-          if (pendingSource && typeof pendingSource.subscribe === 'function') disposers.push(pendingSource.subscribe(update))
+          if (statusService && typeof statusService.subscribe === 'function') disposers.push(statusService.subscribe(update))
           const jobsState = jobsService && jobsService.state
           if (jobsState && typeof jobsState.subscribe === 'function') disposers.push(jobsState.subscribe(update))
           let queued = false
@@ -551,7 +512,7 @@ window.__ModuleLoader__.load({
             for (const [, dispose] of watchedJobs) { try { dispose() } catch (_) {} }
             watchedJobs.clear()
             for (const row of document.querySelectorAll(`[${BADGE_ATTR}]`)) clearBadge(row)
-            for (const row of document.querySelectorAll(`[${SESS_ATTR}], [${LEGACY_SESS_ATTR}]`)) clearSessionIndicator(row)
+            for (const row of document.querySelectorAll(`[${SESS_ATTR}]`)) clearSessionIndicator(row)
             const style = document.getElementById(STYLE_ID)
             if (style !== null) style.remove()
           }
