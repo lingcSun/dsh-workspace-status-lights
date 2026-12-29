@@ -194,11 +194,12 @@ window.__ModuleLoader__.load({
     }
 
     const uiStatusSignals = (uiSession) => {
-      const out = { unread: [], waiting: [] }
+      const out = { unread: [], waiting: [], ok: false }
       try {
         const source = uiSession && uiSession.sessionStatus
         const snapshot = source && typeof source.getSnapshot === 'function' ? source.getSnapshot() : null
         if (snapshot instanceof Map) {
+          out.ok = true
           for (const [id, status] of snapshot) {
             if (status === null || status === undefined) continue
             if (status.completionUnread === true) out.unread.push(id)
@@ -237,7 +238,7 @@ window.__ModuleLoader__.load({
       for (const [id, entry] of host) {
         result.set(id, { running: entry.running, unread: unreadStore.has(id), waiting: waitingIds.has(id) })
       }
-      return result
+      return { statuses: result, uiOk: ui.ok, waiting: waitingIds.size }
     }
 
     /* 单会话聚合 kind（与工作区同一套优先级） */
@@ -354,7 +355,20 @@ window.__ModuleLoader__.load({
           }
         }
 
-        const diag = { applyDone: false, updates: 0, items: 0, statuses: 0, rows: 0, withInfo: 0, badged: 0, jobs: 0, lastError: null }
+        /* Cordis 服务代理的原始实例：uiSession.sessionStatus 这类字段通过代理读会
+         * 触发“without inject”追踪报错（被兜底吞掉后永远读不到等待状态），
+         * 取回 Symbol.for('cordis.original') 背后的真实实例即可正常读取快照。 */
+        const rawOf = (service) => {
+          if (service === null || service === undefined) return service
+          try {
+            const original = service[Symbol.for('cordis.original')]
+            return original !== undefined ? original : service
+          } catch (_) {
+            return service
+          }
+        }
+
+        const diag = { applyDone: false, updates: 0, items: 0, statuses: 0, rows: 0, withInfo: 0, badged: 0, jobs: 0, uiOk: false, waiting: 0, lastError: null }
         try { window.__wsrunBadge = { diag, update: () => update() } } catch (_) {}
         try { window.__wsStatusLights = { diag, update: () => update() } } catch (_) {}
 
@@ -401,10 +415,13 @@ window.__ModuleLoader__.load({
             injectStyle()
             const workspaces = resolve('workspaces')
             const sessions = resolve('sessions')
-            const uiSession = resolve('uiSession')
+            const uiSession = rawOf(resolve('uiSession'))
             const jobsService = resolve('jobs')
             const items = workspaceItems(workspaces)
-            const statuses = reconcileStatus(sessions, uiSession)
+            const reconciled = reconcileStatus(sessions, uiSession)
+            const statuses = reconciled.statuses
+            diag.uiOk = reconciled.uiOk
+            diag.waiting = reconciled.waiting
             syncJobWatchers(items)
             const liveJobs = liveJobsBySession(jobsService)
             diag.items = items.length
@@ -495,7 +512,7 @@ window.__ModuleLoader__.load({
           const disposers = []
           const workspaces = resolve('workspaces')
           const sessions = resolve('sessions')
-          const uiSession = resolve('uiSession')
+          const uiSession = rawOf(resolve('uiSession'))
           const jobsService = resolve('jobs')
           const list = workspaces && workspaces.list
           if (list && typeof list.subscribe === 'function') disposers.push(list.subscribe(update))
