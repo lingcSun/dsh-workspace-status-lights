@@ -21,7 +21,7 @@ window.__ModuleLoader__.load({
     const STYLE_ID = 'dsh-workspace-status-lights'
     /* 样式带版本：HMR 只热换 JS 时，旧的 <style> 会残留导致新状态没有样式；
      * injectStyle 检测版本不符就整体替换。 */
-    const STYLE_VERSION = '3'
+    const STYLE_VERSION = '4'
     const SIDEBAR_SCOPE = '[class*="_sidebar"]'
     const REFRESH_MS = 1000
 
@@ -71,6 +71,16 @@ window.__ModuleLoader__.load({
   animation:wsrun-pulse 1.6s ease-in-out infinite;
 }
 /* 橙 = 完成未读 */
+/* 黄 = 等待你处理（待审批/待回答/待评审），优先级最高 */
+.wsrun-badge[data-kind="waiting"]{
+  color:#ffe066;
+  background:rgb(252 196 25 / .15);
+  outline:1px solid rgb(252 196 25 / .38);
+}
+.wsrun-badge[data-kind="waiting"] .wsrun-dot{
+  background:#fcc419;
+  animation:wsrun-pulse 1.6s ease-in-out infinite;
+}
 .wsrun-badge[data-kind="unread"]{
   color:#fdba74;
   background:rgb(251 146 60 / .13);
@@ -83,7 +93,7 @@ window.__ModuleLoader__.load({
   0%,100%{opacity:1}
   50%{opacity:.35}
 }
-/* 会话行级：主会话空闲但有后台任务存活时的蓝色小圆点（占行首空位，不挤标题） */
+/* 会话行级：等待处理=黄色小圆点；后台任务存活=蓝色小圆点（占行首空位，不挤标题） */
 .wsrun-session-job{
   width:6px;
   height:6px;
@@ -91,6 +101,15 @@ window.__ModuleLoader__.load({
   align-self:center;
   border-radius:50%;
   background:#4dabf7;
+  animation:wsrun-pulse 1.6s ease-in-out infinite;
+}
+.wsrun-session-wait{
+  width:6px;
+  height:6px;
+  flex:none;
+  align-self:center;
+  border-radius:50%;
+  background:#fcc419;
   animation:wsrun-pulse 1.6s ease-in-out infinite;
 }
 [${SESSION_JOB_ATTR}] [class*="_slot"]:empty + .wsrun-session-job{
@@ -174,9 +193,25 @@ window.__ModuleLoader__.load({
       } catch (_) {}
     }
 
-    /* 每拍执行：对比 prevRunning 完成未读记账，返回 id → {running, unread} */
+    /* 等待你处理：sessionStatus 的 pendingInteraction 非空 = 卡在待审批/待回答/待评审 */
+    const uiWaitingOf = (uiSession) => {
+      const waiting = new Set()
+      try {
+        const source = uiSession && uiSession.sessionStatus
+        const snapshot = source && typeof source.getSnapshot === 'function' ? source.getSnapshot() : null
+        if (snapshot instanceof Map) {
+          for (const [id, status] of snapshot) {
+            if (status !== null && status !== undefined && status.pendingInteraction !== null && status.pendingInteraction !== undefined) waiting.add(id)
+          }
+        }
+      } catch (_) {}
+      return waiting
+    }
+
+    /* 每拍执行：对比 prevRunning 完成未读记账，返回 id → {running, unread, waiting} */
     const reconcileStatus = (sessions, uiSession) => {
       uiUnreadOf(uiSession)
+      const waitingIds = uiWaitingOf(uiSession)
       const host = hostStatusOf(sessions)
       let dirty = false
       for (const [id, entry] of host) {
@@ -201,7 +236,7 @@ window.__ModuleLoader__.load({
       if (dirty) saveUnread()
       const result = new Map()
       for (const [id, entry] of host) {
-        result.set(id, { running: entry.running, unread: unreadStore.has(id) })
+        result.set(id, { running: entry.running, unread: unreadStore.has(id), waiting: waitingIds.has(id) })
       }
       return result
     }
@@ -328,9 +363,10 @@ window.__ModuleLoader__.load({
             diag.statuses = statuses.size
             if (items.length === 0) return
 
-            // 工作区 → {running, jobs, unread}：绿=会话执行中，蓝=后台任务存活，橙=完成未读。
+            // 工作区 → {waiting, running, jobs, unread}：黄=等你处理，绿=会话执行中，蓝=后台任务存活，橙=完成未读。
             const counts = new Map()
             for (const item of items) {
+              let waiting = 0
               let running = 0
               let jobs = 0
               let unread = 0
@@ -338,7 +374,9 @@ window.__ModuleLoader__.load({
               for (const id of ids) {
                 const jobCount = liveJobs.get(id) || 0
                 const status = statuses.get(id)
+                const isWaiting = status !== undefined && status !== null && status.waiting === true
                 const agentRunning = status !== undefined && status !== null && status.running === true
+                if (isWaiting) { waiting += 1; if (jobCount > 0) jobs += jobCount; continue }
                 if (agentRunning) {
                   running += 1
                   if (jobCount > 0) jobs += jobCount
@@ -347,7 +385,7 @@ window.__ModuleLoader__.load({
                 if (jobCount > 0) { jobs += 1; continue }
                 if (status !== undefined && status !== null && status.unread === true) unread += 1
               }
-              counts.set(item.workspaceId, { running, jobs, unread, title: typeof item.title === 'string' ? item.title : '' })
+              counts.set(item.workspaceId, { waiting, running, jobs, unread, title: typeof item.title === 'string' ? item.title : '' })
             }
 
             const rowsFound = collectWorkspaceRows()
@@ -358,17 +396,22 @@ window.__ModuleLoader__.load({
               const info = counts.get(key) || [...counts.values()].find(c => c.title === key)
               if (info === undefined) { clearBadge(row); continue }
               withInfo.add(key)
-              if (info.running === 0 && info.jobs === 0 && info.unread === 0) { clearBadge(row); continue }
+              if (info.waiting === 0 && info.running === 0 && info.jobs === 0 && info.unread === 0) { clearBadge(row); continue }
               row.setAttribute(BADGE_ATTR, '1')
               const badge = ensureBadge(row)
-              /* 优先级：绿（会话执行中）> 蓝（后台任务）> 橙（完成未读） */
-              const kind = info.running > 0 ? 'running' : info.jobs > 0 ? 'jobs' : 'unread'
-              const total = kind === 'running' ? info.running : kind === 'jobs' ? info.jobs : info.unread
+              /* 优先级：黄（等你处理）> 绿（会话执行中）> 蓝（后台任务）> 橙（完成未读） */
+              const kind = info.waiting > 0 ? 'waiting'
+                : info.running > 0 ? 'running'
+                : info.jobs > 0 ? 'jobs' : 'unread'
+              const total = kind === 'waiting' ? info.waiting
+                : kind === 'running' ? info.running
+                : kind === 'jobs' ? info.jobs : info.unread
               if (badge.getAttribute('data-kind') !== kind) badge.setAttribute('data-kind', kind)
               const countEl = badge.querySelector('.wsrun-count')
               const text = `${total}`
               if (countEl !== null && countEl.textContent !== text) countEl.textContent = text
               const parts = []
+              if (info.waiting > 0) parts.push(`${info.waiting} 个会话等你处理`)
               if (info.running > 0) parts.push(`${info.running} 个会话运行中`)
               if (info.jobs > 0) parts.push(`${info.jobs} 个后台任务`)
               if (info.unread > 0) parts.push(`${info.unread} 个完成未读`)
@@ -388,20 +431,24 @@ window.__ModuleLoader__.load({
               const id = key.slice(SESSION_PREFIX.length)
               const status = statuses.get(id)
               const agentRunning = status !== undefined && status !== null && status.running === true
+              const isWaiting = status !== undefined && status !== null && status.waiting === true
               const jobLive = (liveJobs.get(id) || 0) > 0
-              if (!agentRunning && jobLive) {
+              if (!agentRunning && (isWaiting || jobLive)) {
                 row.setAttribute(SESSION_JOB_ATTR, '1')
-                let dot = row.querySelector('.wsrun-session-job')
+                const wantClass = isWaiting ? 'wsrun-session-wait' : 'wsrun-session-job'
+                let dot = row.querySelector('.wsrun-session-job, .wsrun-session-wait')
                 if (dot === null) {
                   dot = document.createElement('span')
-                  dot.className = 'wsrun-session-job'
                   dot.setAttribute('aria-hidden', 'true')
-                  dot.setAttribute('title', '有后台任务在运行')
                   row.prepend(dot)
+                }
+                if (dot.className !== wantClass) {
+                  dot.className = wantClass
+                  dot.setAttribute('title', isWaiting ? '有会话在等你处理（待审批/待回答）' : '有后台任务在运行')
                 }
               } else {
                 row.removeAttribute(SESSION_JOB_ATTR)
-                for (const dot of row.querySelectorAll('.wsrun-session-job')) dot.remove()
+                for (const dot of row.querySelectorAll('.wsrun-session-job, .wsrun-session-wait')) dot.remove()
               }
             }
             if (!diag.applyDone) {
@@ -459,7 +506,7 @@ window.__ModuleLoader__.load({
             for (const row of document.querySelectorAll(`[${BADGE_ATTR}]`)) clearBadge(row)
             for (const row of document.querySelectorAll(`[${SESSION_JOB_ATTR}]`)) {
               row.removeAttribute(SESSION_JOB_ATTR)
-              for (const dot of row.querySelectorAll('.wsrun-session-job')) dot.remove()
+              for (const dot of row.querySelectorAll('.wsrun-session-job, .wsrun-session-wait')) dot.remove()
             }
             const style = document.getElementById(STYLE_ID)
             if (style !== null) style.remove()
