@@ -53,8 +53,8 @@ __wsrunBadge.update()  // 手动触发一次重算
 
 ### 兼容性说明
 
-- 数据通道：`workspaces` / `sessions` / `jobs` 客户端服务 + `uiSession.sessionStatus`（可选）。全部带兜底读取，某个服务读不到时对应能力降级，不会画花侧栏。
-- 已在 DSH `0.4.0-alpha.1` 桌面端验证。行定位优先使用官方 `data-row-key`，无 key 的 fork 渲染器退化为标题匹配（同标题工作区可能误挂）。
+- 数据通道：`workspaces` / `sessions` / `jobs` 客户端服务 + `uiSession.pendingInteractions`（待审批/待回答/待评审）。全部带兜底读取，某个服务读不到时对应能力降级，不会画花侧栏。
+- 已针对 DSH `0.4.0-rc.1` 验证（`uiSession.pendingInteractions` 可观察快照）。行定位使用官方 `data-row-key`。旧版 0.4.0-alpha.1 的 `sessionStatus` 接口不再兼容。
 - 插件未声明 `engines.dsh`；如遇加载失败请开 Issue 附上控制台日志。
 
 ### 已知限制
@@ -83,6 +83,6 @@ Shape carries meaning before color (spinning = working, `!` = needs you, ripple 
 
 "Completed · unread" is bookkept by the plugin (was running last tick, stopped now, never opened), persisted in localStorage, and cleared on open/re-run/archive. All animations respect `prefers-reduced-motion`.
 
-Install with `dsh plugin add github:lingcSun/dsh-workspace-status-lights`, then refresh the window. Diagnostics: `__wsStatusLights.diag` in the browser console. Verified on DSH `0.4.0` (desktop, alpha.1 and rc.1). No `engines.dsh` declared; open an issue with console logs if it fails to load.
+Install with `dsh plugin add github:lingcSun/dsh-workspace-status-lights`, then refresh the window. Diagnostics: `__wsStatusLights.diag` in the browser console (`uiOk`/`waiting` confirm pending-interaction detection). Verified on DSH `0.4.0-rc.1` (desktop); the older `uiSession.sessionStatus` API is not supported.
 
 MIT licensed. PRs welcome.

@@ -193,26 +193,30 @@ window.__ModuleLoader__.load({
       return result
     }
 
+    /* DSH 0.4.0-rc.1+：uiSession.pendingInteractions 是 {getSnapshot,subscribe}，
+     * 快照为 Map<sessionId, kind|object>（approval / question / plan-review 等），
+     * 有值即表示会话卡在待用户处理。 */
     const uiStatusSignals = (uiSession) => {
-      const out = { unread: [], waiting: [], ok: false }
+      const waiting = []
+      let ok = false
+      if (uiSession === null || uiSession === undefined) return { waiting, ok }
       try {
-        const source = uiSession && uiSession.sessionStatus
-        const snapshot = source && typeof source.getSnapshot === 'function' ? source.getSnapshot() : null
-        if (snapshot instanceof Map) {
-          out.ok = true
-          for (const [id, status] of snapshot) {
-            if (status === null || status === undefined) continue
-            if (status.completionUnread === true) out.unread.push(id)
-            if (status.pendingInteraction !== null && status.pendingInteraction !== undefined) out.waiting.push(id)
+        const pending = uiSession.pendingInteractions
+        if (pending !== null && pending !== undefined && typeof pending.getSnapshot === 'function') {
+          const snap = pending.getSnapshot()
+          if (snap !== null && snap !== undefined && typeof snap.forEach === 'function') {
+            snap.forEach((value, id) => {
+              if (value !== null && value !== undefined) waiting.push(id)
+            })
+            ok = true
           }
         }
       } catch (_) {}
-      return out
+      return { waiting, ok }
     }
 
     const reconcileStatus = (sessions, uiSession) => {
       const ui = uiStatusSignals(uiSession)
-      for (const id of ui.unread) unreadStore.add(id)
       const waitingIds = new Set(ui.waiting)
       const host = hostStatusOf(sessions)
       let dirty = false
@@ -521,8 +525,8 @@ window.__ModuleLoader__.load({
           if (list && typeof list.subscribe === 'function') disposers.push(list.subscribe(update))
           const sessionList = sessions && sessions.list
           if (sessionList && typeof sessionList.subscribe === 'function') disposers.push(sessionList.subscribe(update))
-          const statusSource = uiSession && uiSession.sessionStatus
-          if (statusSource && typeof statusSource.subscribe === 'function') disposers.push(statusSource.subscribe(update))
+          const pendingSource = uiSession && uiSession.pendingInteractions
+          if (pendingSource && typeof pendingSource.subscribe === 'function') disposers.push(pendingSource.subscribe(update))
           const jobsState = jobsService && jobsService.state
           if (jobsState && typeof jobsState.subscribe === 'function') disposers.push(jobsState.subscribe(update))
           let queued = false
